@@ -1,0 +1,1356 @@
+<!DOCTYPE html>
+<html lang="en" class="dark">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>NIZA CAFE | Owner Order &amp; Revenue Tracker</title>
+    <script src="https://cdn.tailwindcss.com"></script>
+    <script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2"></script>
+    <link rel="preconnect" href="https://fonts.googleapis.com">
+    <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+    <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700;800;900&family=Playfair+Display:ital,wght@0,600;0,700;0,800;1,600&display=swap" rel="stylesheet">
+    <style>
+        /* ===================================================================== */
+        /* NIZA CAFE DEEP MATTE CHARCOAL (#0c0c0e) & GOLDEN-AMBER (#f59e0b)      */
+        /* ===================================================================== */
+        :root {
+            --bg-primary: #0c0c0e;
+            --bg-surface: #141417;
+            --bg-elevated: #1b1b20;
+            --accent-amber: #f59e0b;
+            --accent-amber-bright: #fbbf24;
+            --accent-amber-deep: #d97706;
+            --text-cream: #fef3c7;
+            --border-dark: #27272a;
+        }
+
+        body {
+            font-family: 'Inter', -apple-system, BlinkMacSystemFont, sans-serif;
+            background-color: #0c0c0e;
+            color: #f4f4f5;
+            overflow-x: hidden;
+        }
+
+        .font-display {
+            font-family: 'Playfair Display', Georgia, serif;
+        }
+
+        .header-glow {
+            background: radial-gradient(circle at 18% 0%, rgba(245, 158, 11, 0.18) 0%, rgba(12, 12, 14, 0) 65%);
+        }
+
+        .auth-glow {
+            background: radial-gradient(circle at 50% 25%, rgba(245, 158, 11, 0.2) 0%, rgba(12, 12, 14, 0) 62%);
+        }
+
+        /* Subtle Animated Logo */
+        @keyframes pendulumSway {
+            0%, 100% { transform: rotate(-3deg); }
+            50% { transform: rotate(3deg); }
+        }
+        @keyframes steamFloat {
+            0% { transform: translateY(2px); opacity: 0.45; }
+            50% { transform: translateY(-3px); opacity: 1; }
+            100% { transform: translateY(-7px); opacity: 0.4; }
+        }
+        .hanging-kulhad-group {
+            transform-box: view-box;
+            transform-origin: 68px 72px;
+            animation: pendulumSway 3.6s ease-in-out infinite;
+        }
+        .hanging-cup-group {
+            transform-box: view-box;
+            transform-origin: 112px 72px;
+            animation: pendulumSway 4s ease-in-out 1.2s infinite;
+        }
+        .steam-wisp-left { animation: steamFloat 2.8s ease-in-out infinite; }
+        .steam-wisp-right { animation: steamFloat 3.1s ease-in-out 0.8s infinite; }
+
+        /* Custom Scrollbars */
+        .custom-scroll::-webkit-scrollbar { width: 6px; height: 6px; }
+        .custom-scroll::-webkit-scrollbar-track { background: #141417; }
+        .custom-scroll::-webkit-scrollbar-thumb { background: #3f3f46; border-radius: 9999px; }
+        .custom-scroll::-webkit-scrollbar-thumb:hover { background: #f59e0b; }
+
+        /* KPI Cards */
+        .kpi-card {
+            background: linear-gradient(145deg, #141417 0%, #19191e 100%);
+            border: 1px solid #27272a;
+            transition: border-color 0.2s ease, transform 0.2s ease;
+        }
+        .kpi-card:hover {
+            border-color: rgba(245, 158, 11, 0.45);
+            transform: translateY(-1px);
+        }
+
+        /* Toast notification */
+        @keyframes toastSlideIn {
+            0% { transform: translateY(-20px); opacity: 0; }
+            100% { transform: translateY(0); opacity: 1; }
+        }
+        .toast-active {
+            animation: toastSlideIn 0.28s cubic-bezier(0.22, 1, 0.36, 1) forwards;
+        }
+
+        /* Daily Revenue Bar Animation */
+        .rev-bar {
+            transition: height 0.45s cubic-bezier(0.22, 1, 0.36, 1), background-color 0.2s ease;
+        }
+    </style>
+</head>
+<body class="min-h-screen bg-[#0c0c0e] text-zinc-100 antialiased selection:bg-[#f59e0b] selection:text-[#09090b]">
+
+    <!-- Toast Notification Banner -->
+    <div id="toastBanner" class="hidden fixed top-4 left-1/2 -translate-x-1/2 z-[120] px-4 py-2.5 rounded-full bg-[#141417] border border-[#f59e0b] text-[#fef3c7] text-xs sm:text-sm font-bold shadow-[0_10px_30px_rgba(0,0,0,0.9)] flex items-center gap-2">
+        <span id="toastIcon">✅</span>
+        <span id="toastMsg">Saved!</span>
+    </div>
+
+    <!-- Custom Confirm Modal (No native alert/confirm) -->
+    <div id="confirmModal" class="hidden fixed inset-0 z-[110] bg-black/80 backdrop-blur-sm items-center justify-center p-4">
+        <div class="bg-[#141417] border border-zinc-700 w-full max-w-sm rounded-2xl p-5 shadow-2xl space-y-4">
+            <h3 id="confirmTitle" class="font-display text-lg font-bold text-white">Are you sure?</h3>
+            <p id="confirmBody" class="text-xs sm:text-sm text-zinc-400">This action cannot be undone.</p>
+            <div class="flex items-center justify-end gap-2 pt-2">
+                <button type="button" onclick="closeConfirmModal()" class="px-4 py-2 rounded-xl bg-zinc-800 hover:bg-zinc-700 text-zinc-200 text-xs font-bold transition">
+                    Cancel
+                </button>
+                <button type="button" id="confirmActionBtn" class="px-4 py-2 rounded-xl bg-red-500 hover:bg-red-400 text-white text-xs font-extrabold transition">
+                    Delete
+                </button>
+            </div>
+        </div>
+    </div>
+
+    <!-- ===================================================================== -->
+    <!-- 1. AUTHENTICATION LOADING SPLASH                                      -->
+    <!-- ===================================================================== -->
+    <div id="authLoadingScreen" class="fixed inset-0 z-[100] bg-[#0c0c0e] flex flex-col items-center justify-center gap-3">
+        <div class="w-10 h-10 rounded-full border-2 border-zinc-800 border-t-[#f59e0b] animate-spin"></div>
+        <p class="text-xs font-bold tracking-wider uppercase text-zinc-400">Connecting to Niza Cloud...</p>
+    </div>
+
+    <!-- ===================================================================== -->
+    <!-- 2. PRIVATE OWNER LOGIN SCREEN                                         -->
+    <!-- ===================================================================== -->
+    <div id="ownerLoginScreen" class="hidden min-h-screen auth-glow flex items-center justify-center p-4">
+        <div class="w-full max-w-md bg-[#141417] border border-zinc-800 rounded-3xl p-6 sm:p-8 shadow-[0_24px_80px_rgba(0,0,0,0.9)] space-y-6">
+            <!-- Emblem & Branding -->
+            <div class="flex flex-col items-center text-center space-y-3">
+                <div class="w-24 h-24 rounded-full bg-[#0c0c0e] border border-amber-500/40 shadow-[0_0_32px_rgba(245,158,11,0.28)] flex items-center justify-center">
+                    <svg viewBox="0 0 180 180" class="w-full h-full block" fill="none" xmlns="http://www.w3.org/2000/svg" role="img" aria-label="Niza Cafe Logo">
+                        <defs>
+                            <path id="loginNizaArc" d="M 31 116 A 63 63 0 0 0 149 116" />
+                        </defs>
+                        <path d="M 30 112 A 64 64 0 0 1 83 26" stroke="#f59e0b" stroke-width="2.1" stroke-linecap="round"/>
+                        <path d="M 103 27 A 64 64 0 0 1 150 112" stroke="#f59e0b" stroke-width="2.1" stroke-linecap="round"/>
+                        <path class="steam-wisp-left" d="M 73 85 C 79 74, 67 65, 76 53 C 84 42, 72 33, 84 21" stroke="#fef3c7" stroke-width="2.2" stroke-linecap="round"/>
+                        <path class="steam-wisp-right" d="M 107 87 C 101 77, 111 68, 102 57 C 96 49, 103 42, 97 34" stroke="#fef3c7" stroke-width="2" stroke-linecap="round"/>
+                        <g stroke="#f59e0b" stroke-linecap="round" stroke-linejoin="round">
+                            <path d="M 31 68 C 52 70, 74 68, 96 69 C 115 70, 132 66, 148 59" stroke-width="3.8"/>
+                            <path d="M 31 73 C 54 74, 78 72, 102 73 C 120 73, 136 70, 151 66" stroke-width="3"/>
+                            <ellipse cx="31" cy="70.5" rx="2.3" ry="3.2" fill="#0c0c0e" stroke="#f59e0b" stroke-width="1.7"/>
+                            <path d="M 131 66 L 143 56" stroke-width="2.3"/>
+                            <path d="M 137 69 L 152 67" stroke-width="2.1"/>
+                        </g>
+                        <g class="hanging-kulhad-group">
+                            <path d="M 68 74 L 58 92 M 68 74 L 78 92" stroke="#f59e0b" stroke-width="1.5"/>
+                            <path d="M 57 92 C 55 96, 56 101, 58 106 L 60 113 C 62 115.5, 74 115.5, 76 113 L 78 106 C 80 101, 81 96, 79 92 Z" fill="#18120e" stroke="#d97706" stroke-width="2"/>
+                            <ellipse cx="68" cy="92" rx="11" ry="2.7" fill="#0c0c0e" stroke="#f59e0b" stroke-width="1.7"/>
+                        </g>
+                        <g class="hanging-cup-group">
+                            <path d="M 112 75 L 101 94 M 112 75 L 122 93" stroke="#f59e0b" stroke-width="1.5"/>
+                            <path d="M 122 95 C 128 94, 129 102, 122 104" stroke="#fef3c7" stroke-width="2.1" stroke-linecap="round"/>
+                            <path d="M 100 94 C 100 106, 105 113, 112 113 C 119 113, 123 105, 123 93 Z" fill="#141417" stroke="#fef3c7" stroke-width="2"/>
+                            <ellipse cx="111.5" cy="93.5" rx="11.5" ry="2.8" fill="#0c0c0e" stroke="#fef3c7" stroke-width="1.7"/>
+                        </g>
+                        <text fill="#fef3c7" font-family="'Playfair Display', Georgia, serif" font-weight="800" font-size="19.5" letter-spacing="2.8">
+                            <textPath href="#loginNizaArc" startOffset="50%" text-anchor="middle">NIZA CAFE</textPath>
+                        </text>
+                    </svg>
+                </div>
+                <div>
+                    <h1 class="font-display text-2xl font-extrabold text-white tracking-tight">Owner Login</h1>
+                    <p class="text-xs text-zinc-400 mt-1">Sign in to sync orders &amp; revenue across all devices</p>
+                </div>
+            </div>
+
+            <!-- Login Form -->
+            <form id="loginForm" onsubmit="handleOwnerLogin(event)" class="space-y-4">
+                <div>
+                    <label for="loginEmail" class="block text-[10px] font-extrabold uppercase tracking-wider text-amber-400 mb-1.5">
+                        Owner Email
+                    </label>
+                    <input id="loginEmail" type="email" required value="mdsarffuddin03@gmail.com" placeholder="mdsarffuddin03@gmail.com" class="w-full bg-[#0c0c0e] border border-zinc-700 focus:border-[#f59e0b] rounded-xl px-3.5 py-2.5 text-sm text-white placeholder-zinc-500 outline-none transition">
+                </div>
+                <div>
+                    <label for="loginPassword" class="block text-[10px] font-extrabold uppercase tracking-wider text-zinc-400 mb-1.5">
+                        Password
+                    </label>
+                    <input id="loginPassword" type="password" required placeholder="Enter your Supabase password" class="w-full bg-[#0c0c0e] border border-zinc-700 focus:border-[#f59e0b] rounded-xl px-3.5 py-2.5 text-sm text-white placeholder-zinc-500 outline-none transition">
+                </div>
+
+                <div id="loginErrorBox" class="hidden rounded-xl bg-red-500/10 border border-red-500/40 px-3.5 py-2.5 text-xs font-semibold text-red-300"></div>
+
+                <button id="loginSubmitBtn" type="submit" class="w-full py-3 rounded-xl bg-[#f59e0b] hover:bg-[#fbbf24] text-[#09090b] font-extrabold text-sm shadow-[0_0_24px_rgba(245,158,11,0.35)] transition transform active:scale-[0.99]">
+                    🔐 Sign In to Niza Tracker
+                </button>
+            </form>
+
+            <p class="text-center text-[11px] text-zinc-500">
+                Protected by Supabase Auth &amp; Row Level Security
+            </p>
+        </div>
+    </div>
+
+    <!-- ===================================================================== -->
+    <!-- 3. MAIN AUTHENTICATED DASHBOARD                                       -->
+    <!-- ===================================================================== -->
+    <div id="dashboardApp" class="hidden min-h-screen flex flex-col">
+
+        <!-- Sticky Top Header -->
+        <header class="header-glow sticky top-0 z-30 bg-[#0c0c0e]/95 backdrop-blur-md border-b border-zinc-800/90 px-4 py-3">
+            <div class="max-w-7xl mx-auto flex flex-col lg:flex-row lg:items-center lg:justify-between gap-3">
+                <!-- Brand Emblem & Title -->
+                <div class="flex items-center gap-3">
+                    <div class="w-12 h-12 sm:w-14 sm:h-14 rounded-full bg-[#141417] border border-amber-500/40 shadow-[0_0_20px_rgba(245,158,11,0.22)] shrink-0 flex items-center justify-center">
+                        <svg viewBox="0 0 180 180" class="w-full h-full block" fill="none" xmlns="http://www.w3.org/2000/svg" role="img" aria-label="Niza Cafe Logo">
+                            <defs>
+                                <path id="headerNizaArc" d="M 31 116 A 63 63 0 0 0 149 116" />
+                            </defs>
+                            <path d="M 30 112 A 64 64 0 0 1 83 26" stroke="#f59e0b" stroke-width="2.2" stroke-linecap="round"/>
+                            <path d="M 103 27 A 64 64 0 0 1 150 112" stroke="#f59e0b" stroke-width="2.2" stroke-linecap="round"/>
+                            <path class="steam-wisp-left" d="M 73 85 C 79 74, 67 65, 76 53 C 84 42, 72 33, 84 21" stroke="#fef3c7" stroke-width="2.4" stroke-linecap="round"/>
+                            <path class="steam-wisp-right" d="M 107 87 C 101 77, 111 68, 102 57 C 96 49, 103 42, 97 34" stroke="#fef3c7" stroke-width="2.1" stroke-linecap="round"/>
+                            <g stroke="#f59e0b" stroke-linecap="round" stroke-linejoin="round">
+                                <path d="M 31 68 C 52 70, 74 68, 96 69 C 115 70, 132 66, 148 59" stroke-width="4"/>
+                                <path d="M 31 73 C 54 74, 78 72, 102 73 C 120 73, 136 70, 151 66" stroke-width="3.1"/>
+                                <ellipse cx="31" cy="70.5" rx="2.3" ry="3.2" fill="#0c0c0e" stroke="#f59e0b" stroke-width="1.8"/>
+                                <path d="M 131 66 L 143 56" stroke-width="2.4"/>
+                                <path d="M 137 69 L 152 67" stroke-width="2.2"/>
+                            </g>
+                            <g class="hanging-kulhad-group">
+                                <path d="M 68 74 L 58 92 M 68 74 L 78 92" stroke="#f59e0b" stroke-width="1.6"/>
+                                <path d="M 57 92 C 55 96, 56 101, 58 106 L 60 113 C 62 115.5, 74 115.5, 76 113 L 78 106 C 80 101, 81 96, 79 92 Z" fill="#18120e" stroke="#d97706" stroke-width="2.1"/>
+                                <ellipse cx="68" cy="92" rx="11" ry="2.7" fill="#0c0c0e" stroke="#f59e0b" stroke-width="1.8"/>
+                            </g>
+                            <g class="hanging-cup-group">
+                                <path d="M 112 75 L 101 94 M 112 75 L 122 93" stroke="#f59e0b" stroke-width="1.6"/>
+                                <path d="M 122 95 C 128 94, 129 102, 122 104" stroke="#fef3c7" stroke-width="2.2" stroke-linecap="round"/>
+                                <path d="M 100 94 C 100 106, 105 113, 112 113 C 119 113, 123 105, 123 93 Z" fill="#141417" stroke="#fef3c7" stroke-width="2.1"/>
+                                <ellipse cx="111.5" cy="93.5" rx="11.5" ry="2.8" fill="#0c0c0e" stroke="#fef3c7" stroke-width="1.8"/>
+                            </g>
+                            <text fill="#fef3c7" font-family="'Playfair Display', Georgia, serif" font-weight="800" font-size="19.5" letter-spacing="2.8">
+                                <textPath href="#headerNizaArc" startOffset="50%" text-anchor="middle">NIZA CAFE</textPath>
+                            </text>
+                        </svg>
+                    </div>
+                    <div>
+                        <div class="flex flex-wrap items-center gap-2">
+                            <h1 class="font-display text-xl sm:text-2xl font-extrabold tracking-tight text-white leading-tight">
+                                NIZA CAFE
+                            </h1>
+                            <span id="cloudSyncBadge" class="inline-flex items-center gap-1 px-2 py-0.5 rounded-full bg-emerald-500/15 border border-emerald-500/40 text-emerald-300 text-[10px] font-extrabold">
+                                <span>☁️</span>
+                                <span id="cloudSyncText">Synced</span>
+                            </span>
+                        </div>
+                        <p class="text-[11px] sm:text-xs font-semibold text-[#f59e0b] tracking-wide">
+                            Owner Cloud Tracker • <span id="ownerEmailBadge" class="text-zinc-400 font-medium">mdsarffuddin03@gmail.com</span>
+                        </p>
+                    </div>
+                </div>
+
+                <!-- Header Controls -->
+                <div class="flex flex-wrap items-center gap-2">
+                    <select id="monthFilterSelect" onchange="handleMonthChange()" class="bg-[#141417] border border-zinc-700 focus:border-[#f59e0b] text-zinc-100 text-xs sm:text-sm font-bold rounded-xl px-3 py-2 outline-none cursor-pointer">
+                        <!-- Populated dynamically -->
+                    </select>
+
+                    <button type="button" onclick="fetchOrdersFromCloud(true)" title="Refresh from cloud" class="px-3 py-2 rounded-xl bg-[#141417] hover:bg-zinc-800 border border-zinc-700 text-zinc-200 font-bold text-xs sm:text-sm transition">
+                        🔄
+                    </button>
+
+                    <button type="button" onclick="openAddOrderModal()" class="px-4 py-2 rounded-xl bg-[#f59e0b] hover:bg-[#fbbf24] text-[#09090b] font-extrabold text-xs sm:text-sm shadow-[0_0_20px_rgba(245,158,11,0.32)] transition transform active:scale-95 flex items-center gap-1.5">
+                        <span>＋</span>
+                        <span>Log Order</span>
+                    </button>
+
+                    <button type="button" onclick="exportOrdersCsv()" class="px-3.5 py-2 rounded-xl bg-[#141417] hover:bg-zinc-800 border border-emerald-500/50 text-emerald-300 font-bold text-xs sm:text-sm transition flex items-center gap-1.5">
+                        <span>📥</span>
+                        <span class="hidden sm:inline">Export CSV</span>
+                    </button>
+
+                    <button type="button" onclick="handleSignOut()" class="px-3.5 py-2 rounded-xl bg-zinc-900 hover:bg-red-500/20 border border-zinc-700 hover:border-red-500/40 text-zinc-300 hover:text-red-300 font-bold text-xs sm:text-sm transition">
+                        Sign Out
+                    </button>
+                </div>
+            </div>
+        </header>
+
+        <!-- Main Dashboard Content -->
+        <main class="max-w-7xl w-full mx-auto px-4 py-6 space-y-6 pb-20 flex-1">
+
+            <!-- 1. KPI Summary Cards -->
+            <section class="grid grid-cols-2 lg:grid-cols-4 gap-3 sm:gap-4">
+                <!-- Monthly Orders -->
+                <div class="kpi-card rounded-2xl p-4 sm:p-5">
+                    <p class="text-[11px] font-bold uppercase tracking-wider text-zinc-400">Monthly Orders</p>
+                    <p id="kpiOrders" class="font-display text-2xl sm:text-3xl font-extrabold text-white mt-1.5">0</p>
+                    <p id="kpiOrdersSub" class="text-[11px] text-emerald-400 font-semibold mt-1">0 paid • 0 pending</p>
+                </div>
+
+                <!-- Monthly Revenue -->
+                <div class="kpi-card rounded-2xl p-4 sm:p-5">
+                    <p class="text-[11px] font-bold uppercase tracking-wider text-zinc-400">Monthly Revenue</p>
+                    <p id="kpiRevenue" class="font-display text-2xl sm:text-3xl font-extrabold text-[#fef3c7] mt-1.5">₹0</p>
+                    <p id="kpiRevenueSub" class="text-[11px] text-zinc-400 mt-1">AOV: ₹0 • 0 items sold</p>
+                </div>
+
+                <!-- Gross Profit -->
+                <div class="kpi-card rounded-2xl p-4 sm:p-5">
+                    <p class="text-[11px] font-bold uppercase tracking-wider text-zinc-400">Gross Profit</p>
+                    <p id="kpiGrossProfit" class="font-display text-2xl sm:text-3xl font-extrabold text-[#f59e0b] mt-1.5">₹0</p>
+                    <p id="kpiGrossMargin" class="text-[11px] text-amber-300/90 font-semibold mt-1">0.0% gross margin</p>
+                </div>
+
+                <!-- Net Profit (after editable Fixed Monthly OpEx) -->
+                <div class="kpi-card rounded-2xl p-4 sm:p-5 flex flex-col justify-between">
+                    <div>
+                        <p class="text-[11px] font-bold uppercase tracking-wider text-zinc-400">Net Profit</p>
+                        <p id="kpiNetProfit" class="font-display text-2xl sm:text-3xl font-extrabold text-emerald-400 mt-1.5">₹0</p>
+                    </div>
+                    <div class="mt-2 pt-2 border-t border-zinc-800/80 flex items-center justify-between gap-2">
+                        <label for="inlineOpexInput" class="text-[10px] font-bold uppercase text-zinc-400 shrink-0">Fixed OpEx (₹)</label>
+                        <input id="inlineOpexInput" type="number" min="0" value="32500" oninput="handleInlineOpexChange()" class="w-24 bg-[#0c0c0e] border border-zinc-700 focus:border-[#f59e0b] rounded-lg px-2 py-0.5 text-right text-xs font-bold text-amber-300 outline-none">
+                    </div>
+                </div>
+            </section>
+
+            <!-- 2. Visual Analytics Row: Daily Revenue Chart + Top-Selling Items -->
+            <section class="grid grid-cols-1 lg:grid-cols-3 gap-4 sm:gap-5">
+                <!-- Daily Revenue Bar Chart -->
+                <div class="lg:col-span-2 bg-[#141417] border border-zinc-800 rounded-2xl p-4 sm:p-5 flex flex-col">
+                    <div class="flex flex-wrap items-center justify-between gap-2 mb-4">
+                        <div>
+                            <h2 class="font-display text-base sm:text-lg font-bold text-white">Daily Revenue Chart</h2>
+                            <p class="text-xs text-zinc-400">Exact revenue per day for the selected month</p>
+                        </div>
+                        <span id="chartPeakBadge" class="px-2.5 py-1 rounded-full bg-[#1b1b20] border border-zinc-700 text-[11px] font-bold text-amber-300">
+                            Peak Day: ₹0
+                        </span>
+                    </div>
+
+                    <div class="custom-scroll overflow-x-auto pb-2 flex-1 flex flex-col justify-end">
+                        <div id="dailyChartContainer" class="min-w-[540px] h-52 sm:h-60 flex items-end gap-1.5 pt-8 pb-1 border-b border-zinc-800 relative"></div>
+                        <div id="dailyChartLabels" class="min-w-[540px] flex gap-1.5 pt-1.5"></div>
+                    </div>
+                </div>
+
+                <!-- Top-Selling Items Leaderboard -->
+                <div class="bg-[#141417] border border-zinc-800 rounded-2xl p-4 sm:p-5 flex flex-col">
+                    <div class="mb-3">
+                        <h2 class="font-display text-base sm:text-lg font-bold text-white">Top-Selling Items</h2>
+                        <p class="text-xs text-zinc-400">Quantity sold &amp; revenue generated</p>
+                    </div>
+                    <div id="topItemsContainer" class="custom-scroll space-y-2.5 max-h-[268px] overflow-y-auto pr-1"></div>
+                </div>
+            </section>
+
+            <!-- 3. Orders Log Table -->
+            <section class="bg-[#141417] border border-zinc-800 rounded-2xl overflow-hidden">
+                <!-- Toolbar -->
+                <div class="p-4 sm:p-5 border-b border-zinc-800 flex flex-col md:flex-row md:items-center md:justify-between gap-3">
+                    <div>
+                        <h2 class="font-display text-base sm:text-lg font-bold text-white">Cloud Orders Log</h2>
+                        <p class="text-xs text-zinc-400">Tap any payment badge to toggle Paid / Pending in Supabase</p>
+                    </div>
+
+                    <div class="flex flex-wrap items-center gap-2">
+                        <input id="orderSearchInput" type="text" oninput="renderOrdersTable()" placeholder="Search table, item, note..." class="w-full sm:w-56 bg-[#0c0c0e] border border-zinc-700 focus:border-[#f59e0b] rounded-xl px-3 py-2 text-xs text-white placeholder-zinc-500 outline-none">
+
+                        <select id="paymentFilterSelect" onchange="renderOrdersTable()" class="bg-[#0c0c0e] border border-zinc-700 focus:border-[#f59e0b] rounded-xl px-2.5 py-2 text-xs font-semibold text-zinc-200 outline-none cursor-pointer">
+                            <option value="all">Payment: All</option>
+                            <option value="Paid - UPI">Paid - UPI</option>
+                            <option value="Pending / Counter">Pending / Counter</option>
+                        </select>
+                    </div>
+                </div>
+
+                <!-- Table -->
+                <div class="custom-scroll overflow-x-auto">
+                    <table class="w-full text-left border-collapse min-w-[820px]">
+                        <thead>
+                            <tr class="bg-[#1b1b20] border-b border-zinc-800 text-[10px] font-extrabold uppercase tracking-wider text-zinc-400">
+                                <th class="px-4 py-3">Date</th>
+                                <th class="px-3 py-3">Table</th>
+                                <th class="px-3 py-3">Items Ordered</th>
+                                <th class="px-3 py-3 text-right">Total</th>
+                                <th class="px-3 py-3 text-right">Gross Profit</th>
+                                <th class="px-3 py-3 text-center">Payment Status</th>
+                                <th class="px-3 py-3">Note</th>
+                                <th class="px-3 py-3 text-center">Delete</th>
+                            </tr>
+                        </thead>
+                        <tbody id="ordersTableBody" class="divide-y divide-zinc-800/80 text-xs sm:text-[13px]"></tbody>
+                    </table>
+                </div>
+
+                <!-- Empty State -->
+                <div id="ordersEmptyState" class="hidden py-12 px-4 text-center space-y-3">
+                    <div class="text-4xl">☁️</div>
+                    <p class="text-sm font-bold text-white">No orders found in the cloud for this month</p>
+                    <p class="text-xs text-zinc-400 max-w-md mx-auto">
+                        Tap <strong>Log Order</strong> to paste a WhatsApp order message from your Niza Cafe menu or add items manually.
+                    </p>
+                    <button type="button" onclick="openAddOrderModal()" class="px-4 py-2 rounded-xl bg-[#f59e0b] hover:bg-[#fbbf24] text-[#09090b] text-xs font-extrabold transition">
+                        ＋ Log First Order
+                    </button>
+                </div>
+            </section>
+        </main>
+    </div>
+
+    <!-- ===================================================================== -->
+    <!-- 4. ADD ORDER MODAL (WHATSAPP AUTO-PARSER + MANUAL PICKER)             -->
+    <!-- ===================================================================== -->
+    <div id="addOrderModal" class="hidden fixed inset-0 z-50 bg-black/85 backdrop-blur-sm items-center justify-center p-3 sm:p-4">
+        <div class="bg-[#141417] border border-zinc-700 w-full max-w-2xl rounded-2xl max-h-[94vh] flex flex-col shadow-2xl overflow-hidden">
+            <div class="px-5 py-4 border-b border-zinc-800 flex items-center justify-between bg-[#141417] shrink-0">
+                <div>
+                    <h2 class="font-display text-lg sm:text-xl font-bold text-white">Log WhatsApp Order</h2>
+                    <p class="text-[11px] text-zinc-400">Saves directly to Supabase cloud across all devices</p>
+                </div>
+                <button type="button" onclick="closeAddOrderModal()" aria-label="Close modal" class="w-8 h-8 rounded-full bg-zinc-800 hover:bg-zinc-700 text-zinc-300 flex items-center justify-center text-lg transition">
+                    &times;
+                </button>
+            </div>
+
+            <div class="custom-scroll p-4 sm:p-5 overflow-y-auto space-y-4 flex-1">
+                <!-- Smart WhatsApp Auto-Parser -->
+                <div class="bg-[#1b1b20] border border-amber-500/40 rounded-xl p-3.5 space-y-2">
+                    <div class="flex items-center justify-between gap-2">
+                        <label for="waPasteBox" class="text-[11px] font-extrabold uppercase tracking-wider text-[#f59e0b]">
+                            ⚡ Paste WhatsApp Order Message
+                        </label>
+                        <button type="button" onclick="fillSampleWhatsApp()" class="text-[10px] font-bold text-amber-300 hover:underline">
+                            Try Sample
+                        </button>
+                    </div>
+                    <textarea id="waPasteBox" rows="4" placeholder="Paste the full WhatsApp order message from your Niza Cafe menu..." class="w-full bg-[#0c0c0e] border border-zinc-700 focus:border-[#f59e0b] rounded-lg px-3 py-2 text-xs text-zinc-100 placeholder-zinc-500 outline-none font-mono"></textarea>
+                    <div class="flex items-center justify-between gap-2">
+                        <span id="waParseHint" class="text-[11px] text-zinc-400">Auto-detects table, items, qty, discount, UPI status &amp; note</span>
+                        <button type="button" onclick="parseWhatsAppMessage()" class="px-3.5 py-1.5 rounded-lg bg-[#f59e0b] hover:bg-[#fbbf24] text-[#09090b] text-xs font-extrabold transition shrink-0">
+                            Auto-Fill ✨
+                        </button>
+                    </div>
+                </div>
+
+                <!-- Order Date & Table -->
+                <div class="grid grid-cols-1 sm:grid-cols-2 gap-3">
+                    <div>
+                        <label for="orderDateInput" class="block text-[10px] font-extrabold uppercase tracking-wider text-zinc-400 mb-1">
+                            Order Date *
+                        </label>
+                        <input id="orderDateInput" type="date" class="w-full bg-[#0c0c0e] border border-zinc-700 focus:border-[#f59e0b] rounded-lg px-3 py-2 text-xs sm:text-sm text-white outline-none">
+                    </div>
+                    <div>
+                        <label for="orderTableInput" class="block text-[10px] font-extrabold uppercase tracking-wider text-zinc-400 mb-1">
+                            Table / Type *
+                        </label>
+                        <select id="orderTableInput" class="w-full bg-[#0c0c0e] border border-zinc-700 focus:border-[#f59e0b] rounded-lg px-3 py-2 text-xs sm:text-sm font-semibold text-white outline-none">
+                            <option value="Table 1">Table 1</option>
+                            <option value="Table 2">Table 2</option>
+                            <option value="Table 3">Table 3</option>
+                            <option value="Table 4">Table 4</option>
+                            <option value="Table 5">Table 5</option>
+                            <option value="Table 6">Table 6</option>
+                            <option value="Takeaway">Takeaway</option>
+                        </select>
+                    </div>
+                </div>
+
+                <!-- Manual Menu Picker -->
+                <div class="bg-[#1b1b20] border border-zinc-800 rounded-xl p-3.5 space-y-3">
+                    <p class="text-[11px] font-extrabold uppercase tracking-wider text-zinc-300">
+                        🍽️ Order Items (Auto Selling Price &amp; COGS)
+                    </p>
+                    <div class="flex flex-col sm:flex-row gap-2">
+                        <select id="manualItemSelect" class="flex-1 bg-[#0c0c0e] border border-zinc-700 focus:border-[#f59e0b] rounded-lg px-3 py-2 text-xs text-white outline-none"></select>
+                        <button type="button" onclick="addSelectedItemToDraft()" class="px-4 py-2 rounded-lg bg-zinc-800 hover:bg-[#f59e0b] text-amber-300 hover:text-[#09090b] text-xs font-extrabold transition shrink-0">
+                            ＋ Add Item
+                        </button>
+                    </div>
+                    <div id="draftItemsList" class="space-y-2 max-h-44 overflow-y-auto custom-scroll">
+                        <p class="text-xs text-zinc-500 text-center py-2">No items added yet.</p>
+                    </div>
+                </div>
+
+                <!-- Discount, Payment Status & Note -->
+                <div class="grid grid-cols-1 sm:grid-cols-3 gap-2.5">
+                    <div>
+                        <label for="orderDiscountInput" class="block text-[10px] font-extrabold uppercase tracking-wider text-zinc-400 mb-1">
+                            Discount (₹)
+                        </label>
+                        <input id="orderDiscountInput" type="number" min="0" value="0" oninput="recalcDraftTotals()" class="w-full bg-[#0c0c0e] border border-zinc-700 focus:border-[#f59e0b] rounded-lg px-3 py-2 text-xs sm:text-sm text-white outline-none">
+                    </div>
+                    <div class="sm:col-span-2">
+                        <label for="orderPayStatusInput" class="block text-[10px] font-extrabold uppercase tracking-wider text-zinc-400 mb-1">
+                            Payment Status
+                        </label>
+                        <select id="orderPayStatusInput" class="w-full bg-[#0c0c0e] border border-zinc-700 focus:border-[#f59e0b] rounded-lg px-3 py-2 text-xs sm:text-sm text-white outline-none">
+                            <option value="Paid - UPI">Paid - UPI</option>
+                            <option value="Pending / Counter">Pending / Counter</option>
+                        </select>
+                    </div>
+                </div>
+
+                <div>
+                    <label for="orderNoteInput" class="block text-[10px] font-extrabold uppercase tracking-wider text-zinc-400 mb-1">
+                        Customer Name / Note
+                    </label>
+                    <input id="orderNoteInput" type="text" placeholder="e.g., Aman • Less sugar" class="w-full bg-[#0c0c0e] border border-zinc-700 focus:border-[#f59e0b] rounded-lg px-3 py-2 text-xs sm:text-sm text-white placeholder-zinc-500 outline-none">
+                </div>
+
+                <!-- Live Totals Preview -->
+                <div class="bg-[#0c0c0e] border border-zinc-800 rounded-xl p-3 flex flex-wrap items-center justify-between gap-2 text-xs">
+                    <div class="text-zinc-400">
+                        Subtotal: <strong class="text-zinc-200">₹<span id="draftSubtotal">0</span></strong>
+                        <span class="mx-2 opacity-40">|</span>
+                        COGS: <strong class="text-zinc-300">₹<span id="draftCogs">0</span></strong>
+                    </div>
+                    <div class="flex items-center gap-3">
+                        <span class="text-amber-300 font-bold">Profit: ₹<span id="draftProfit">0</span></span>
+                        <span class="text-sm sm:text-base font-extrabold text-white">Total: <span class="text-[#f59e0b]">₹<span id="draftTotal">0</span></span></span>
+                    </div>
+                </div>
+            </div>
+
+            <div class="px-5 py-3.5 border-t border-zinc-800 bg-[#141417] flex items-center justify-end gap-2 shrink-0">
+                <button type="button" onclick="closeAddOrderModal()" class="px-4 py-2.5 rounded-xl bg-zinc-800 hover:bg-zinc-700 text-zinc-200 text-xs font-bold transition">
+                    Cancel
+                </button>
+                <button id="saveCloudBtn" type="button" onclick="saveDraftOrderToCloud()" class="px-5 py-2.5 rounded-xl bg-[#f59e0b] hover:bg-[#fbbf24] text-[#09090b] text-xs sm:text-sm font-extrabold shadow-[0_0_20px_rgba(245,158,11,0.35)] transition transform active:scale-95">
+                    ☁️ Save to Cloud
+                </button>
+            </div>
+        </div>
+    </div>
+
+    <script>
+        /* ===================================================================== */
+        /* 1. SUPABASE CONFIGURATION                                             */
+        /* ===================================================================== */
+        const SUPABASE_URL = 'https://tlyptbtuhkecxiosnmpn.supabase.co';
+        const SUPABASE_KEY = 'sb_publishable_7lWT-tT_cpLF_GN4ftyZ0Q_OD-tYK06';
+        const TABLE_NAME   = 'niza_tracker_orders';
+        const OPEX_STORAGE_KEY = 'niza_cafe_fixed_opex_v1';
+
+        const supabaseClient = window.supabase.createClient(SUPABASE_URL, SUPABASE_KEY);
+
+        /* ===================================================================== */
+        /* 2. FULL NIZA CAFE MENU CATALOG (Selling Prices + Estimated COGS)      */
+        /* ===================================================================== */
+        const MENU_CATALOG = [
+            // Kulhad Corner
+            { id: 'k_adrak', name: 'Adrak Kulhad Chai', category: 'Kulhad Corner', price: 20, cogs: 7.00 },
+            { id: 'k_elaichi', name: 'Elaichi Kulhad Chai', category: 'Kulhad Corner', price: 25, cogs: 9.00 },
+            { id: 'k_tandoori', name: 'Masala Tandoori Chai', category: 'Kulhad Corner', price: 35, cogs: 12.00 },
+            { id: 'k_bun_combo', name: 'Bun Maska & Chai Combo', category: 'Kulhad Corner', price: 45, cogs: 18.00 },
+            // Chill Zone
+            { id: 'c_classic', name: 'Classic Cold Coffee', category: 'Chill Zone', price: 60, cogs: 20.00 },
+            { id: 'c_mojito', name: 'Virgin Mint Mojito', category: 'Chill Zone', price: 65, cogs: 18.00 },
+            { id: 'c_ember', name: 'The Niza Ember Signature', category: 'Chill Zone', price: 85, cogs: 28.00 },
+            { id: 'c_hazelnut', name: 'Hazelnut Cold Brew', category: 'Chill Zone', price: 90, cogs: 30.00 },
+            { id: 'c_oreo', name: 'Oreo Crumble Shake', category: 'Chill Zone', price: 95, cogs: 34.00 },
+            // Maggi Bar
+            { id: 'm_classic', name: 'Classic Masala Maggi', category: 'Maggi Bar', price: 50, cogs: 18.00 },
+            { id: 'm_double_butter', name: 'Double Masala Butter Maggi', category: 'Maggi Bar', price: 65, cogs: 24.00 },
+            { id: 'm_periperi', name: 'Peri-Peri Tadka Maggi', category: 'Maggi Bar', price: 70, cogs: 25.00 },
+            { id: 'm_cheese_corn', name: 'Cheese Corn Maggi', category: 'Maggi Bar', price: 75, cogs: 30.00 },
+            // Momo Station (8 Pcs)
+            { id: 'mo_veg_steam', name: 'Veg Steamed Momos (8 Pcs)', category: 'Momo Station (8 Pcs)', price: 70, cogs: 28.00 },
+            { id: 'mo_kurkure', name: 'Veg Kurkure Fried Momos (8 Pcs)', category: 'Momo Station (8 Pcs)', price: 80, cogs: 34.00 },
+            { id: 'mo_paneer_steam', name: 'Paneer Steamed Momos (8 Pcs)', category: 'Momo Station (8 Pcs)', price: 85, cogs: 38.00 },
+            { id: 'mo_tandoori', name: 'Tandoori Malai Momos (8 Pcs)', category: 'Momo Station (8 Pcs)', price: 95, cogs: 44.00 },
+            // Snacks
+            { id: 's_aloo_burger', name: 'Aloo Tikki Burger', category: 'Snacks', price: 55, cogs: 22.00 },
+            { id: 's_periperi_fries', name: 'Crispy Peri-Peri Fries', category: 'Snacks', price: 70, cogs: 24.00 },
+            { id: 's_paneer_sandwich', name: 'Paneer Grill Sandwich', category: 'Snacks', price: 80, cogs: 34.00 },
+            { id: 's_cheesy_fries', name: 'Cheesy Loaded Fries', category: 'Snacks', price: 90, cogs: 34.00 },
+            // Dessert Bar (Tiramisu & Irani Faloodeh)
+            { id: 'd_classic_100', name: 'Classic Niza Tiramisu (100g Solo Cup)', category: 'Dessert Bar', price: 149, cogs: 54.20 },
+            { id: 'd_classic_150', name: 'Classic Niza Tiramisu (150g Regular Cup)', category: 'Dessert Bar', price: 199, cogs: 79.80 },
+            { id: 'd_matcha_100', name: 'Strawberry Matcha Tiramisu (100g Solo Cup)', category: 'Dessert Bar', price: 199, cogs: 85.26 },
+            { id: 'd_matcha_150', name: 'Strawberry Matcha Tiramisu (150g Regular Cup)', category: 'Dessert Bar', price: 269, cogs: 126.39 },
+            { id: 'd_faloodeh_rose', name: 'Shirazi Rose & Lime Irani Faloodeh', category: 'Dessert Bar', price: 89, cogs: 24.00 },
+            { id: 'd_faloodeh_royal', name: 'Royal Niza Saffron Faloodeh', category: 'Dessert Bar', price: 129, cogs: 38.00 },
+            // Combos
+            { id: 'cb_service_quick', name: 'Service Center Quick Combo (Chai + Bun Maska + Fries)', category: 'Combos', price: 95, cogs: 38.00 },
+            { id: 'cb_bestie_combo', name: 'Bestie Chai & Momos Combo (2 Chai + 8-Pc Momos)', category: 'Combos', price: 100, cogs: 42.00 }
+        ];
+
+        const MENU_BY_ID = {};
+        MENU_CATALOG.forEach(item => { MENU_BY_ID[item.id] = item; });
+
+        /* ===================================================================== */
+        /* 3. STATE & UI HELPERS                                                 */
+        /* ===================================================================== */
+        let currentUser = null;
+        let orders = [];
+        let selectedMonthKey = '';
+        let fixedMonthlyOpex = 32500;
+        let draftItems = [];
+        let confirmCallback = null;
+
+        function getCurrentMonthKey() {
+            const now = new Date();
+            return `${now.getFullYear()}-${String(now.getMonth() + 1).padStart(2, '0')}`;
+        }
+
+        function getTodayDateStr() {
+            const now = new Date();
+            return `${now.getFullYear()}-${String(now.getMonth() + 1).padStart(2, '0')}-${String(now.getDate()).padStart(2, '0')}`;
+        }
+
+        function formatRupee(num) {
+            return Math.round(Number(num) || 0).toLocaleString('en-IN');
+        }
+
+        function showToast(msg, icon = '✅') {
+            const banner = document.getElementById('toastBanner');
+            document.getElementById('toastIcon').textContent = icon;
+            document.getElementById('toastMsg').textContent = msg;
+            banner.classList.remove('hidden', 'toast-active');
+            void banner.offsetWidth;
+            banner.classList.add('toast-active');
+            clearTimeout(window.__toastTimer);
+            window.__toastTimer = setTimeout(() => banner.classList.add('hidden'), 3000);
+        }
+
+        function setSyncBadge(state, label) {
+            const badge = document.getElementById('cloudSyncBadge');
+            const text = document.getElementById('cloudSyncText');
+            if (!badge || !text) return;
+            text.textContent = label;
+            if (state === 'syncing') {
+                badge.className = 'inline-flex items-center gap-1 px-2 py-0.5 rounded-full bg-amber-500/15 border border-amber-500/40 text-amber-300 text-[10px] font-extrabold';
+            } else if (state === 'error') {
+                badge.className = 'inline-flex items-center gap-1 px-2 py-0.5 rounded-full bg-red-500/15 border border-red-500/40 text-red-300 text-[10px] font-extrabold';
+            } else {
+                badge.className = 'inline-flex items-center gap-1 px-2 py-0.5 rounded-full bg-emerald-500/15 border border-emerald-500/40 text-emerald-300 text-[10px] font-extrabold';
+            }
+        }
+
+        function openConfirmModal(title, body, onConfirm) {
+            document.getElementById('confirmTitle').textContent = title;
+            document.getElementById('confirmBody').textContent = body;
+            confirmCallback = onConfirm;
+            const modal = document.getElementById('confirmModal');
+            modal.classList.remove('hidden');
+            modal.classList.add('flex');
+        }
+
+        function closeConfirmModal() {
+            const modal = document.getElementById('confirmModal');
+            modal.classList.add('hidden');
+            modal.classList.remove('flex');
+            confirmCallback = null;
+        }
+
+        document.getElementById('confirmActionBtn').addEventListener('click', () => {
+            if (typeof confirmCallback === 'function') confirmCallback();
+            closeConfirmModal();
+        });
+
+        /* ===================================================================== */
+        /* 4. SUPABASE AUTHENTICATION FLOW                                       */
+        /* ===================================================================== */
+        function showLoginScreen() {
+            document.getElementById('authLoadingScreen').classList.add('hidden');
+            document.getElementById('dashboardApp').classList.add('hidden');
+            document.getElementById('ownerLoginScreen').classList.remove('hidden');
+        }
+
+        function showDashboardScreen(user) {
+            currentUser = user;
+            document.getElementById('ownerEmailBadge').textContent = user.email || 'Owner';
+            document.getElementById('authLoadingScreen').classList.add('hidden');
+            document.getElementById('ownerLoginScreen').classList.add('hidden');
+            document.getElementById('dashboardApp').classList.remove('hidden');
+            fetchOrdersFromCloud(false);
+        }
+
+        async function handleOwnerLogin(event) {
+            event.preventDefault();
+            const email = document.getElementById('loginEmail').value.trim();
+            const password = document.getElementById('loginPassword').value;
+            const errBox = document.getElementById('loginErrorBox');
+            const btn = document.getElementById('loginSubmitBtn');
+
+            errBox.classList.add('hidden');
+            btn.disabled = true;
+            btn.textContent = 'Signing in...';
+
+            try {
+                const { data, error } = await supabaseClient.auth.signInWithPassword({ email, password });
+                if (error) throw error;
+                showToast('Signed in! Loading cloud orders...', '☁️');
+                showDashboardScreen(data.user);
+            } catch (err) {
+                errBox.textContent = err.message || 'Invalid email or password.';
+                errBox.classList.remove('hidden');
+            } finally {
+                btn.disabled = false;
+                btn.textContent = '🔐 Sign In to Niza Tracker';
+            }
+        }
+
+        async function handleSignOut() {
+            await supabaseClient.auth.signOut();
+            orders = [];
+            currentUser = null;
+            document.getElementById('loginPassword').value = '';
+            showToast('Signed out', '👋');
+            showLoginScreen();
+        }
+
+        /* ===================================================================== */
+        /* 5. SUPABASE CLOUD CRUD OPERATIONS                                     */
+        /* ===================================================================== */
+        async function fetchOrdersFromCloud(showToastMsg) {
+            if (!currentUser) return;
+            setSyncBadge('syncing', 'Syncing...');
+
+            try {
+                const { data, error } = await supabaseClient
+                    .from(TABLE_NAME)
+                    .select('*')
+                    .order('order_date', { ascending: false });
+
+                if (error) throw error;
+                orders = Array.isArray(data) ? data : [];
+                populateMonthDropdown();
+                renderDashboard();
+                setSyncBadge('synced', 'Synced');
+                if (showToastMsg) showToast(`Synced ${orders.length} cloud order(s)`, '☁️');
+            } catch (err) {
+                console.error('Supabase fetch error:', err);
+                setSyncBadge('error', 'Sync Error');
+                showToast(err.message || 'Failed to load orders', '❌');
+            }
+        }
+
+        async function saveDraftOrderToCloud() {
+            if (!currentUser) return;
+            if (draftItems.length === 0) {
+                showToast('Add at least one item first', '⚠️');
+                return;
+            }
+
+            const btn = document.getElementById('saveCloudBtn');
+            btn.disabled = true;
+            btn.textContent = 'Saving...';
+            setSyncBadge('syncing', 'Saving...');
+
+            const subtotal = draftItems.reduce((s, i) => s + (Number(i.price) * Number(i.qty)), 0);
+            const cogs = draftItems.reduce((s, i) => s + (Number(i.cogs) * Number(i.qty)), 0);
+            const discount = Math.max(0, Number(document.getElementById('orderDiscountInput').value) || 0);
+            const total = Math.max(0, subtotal - discount);
+            const dateStr = document.getElementById('orderDateInput').value || getTodayDateStr();
+            const orderDateIso = new Date(`${dateStr}T${new Date().toTimeString().slice(0, 8)}`).toISOString();
+            const itemsText = draftItems.map(i => `${i.name} x${i.qty}`).join(', ');
+
+            const payload = {
+                user_id: currentUser.id,
+                order_date: orderDateIso,
+                table_no: document.getElementById('orderTableInput').value,
+                items: draftItems,
+                items_text: itemsText,
+                subtotal,
+                discount,
+                total,
+                cogs: Number(cogs.toFixed(2)),
+                payment_status: document.getElementById('orderPayStatusInput').value,
+                note: (document.getElementById('orderNoteInput').value || '').trim()
+            };
+
+            try {
+                const { data, error } = await supabaseClient
+                    .from(TABLE_NAME)
+                    .insert([payload])
+                    .select()
+                    .single();
+
+                if (error) throw error;
+                orders.unshift(data);
+                selectedMonthKey = dateStr.slice(0, 7);
+                populateMonthDropdown();
+                renderDashboard();
+                closeAddOrderModal();
+                setSyncBadge('synced', 'Synced');
+                showToast(`Saved to cloud! (+₹${formatRupee(total)})`, '☁️');
+            } catch (err) {
+                console.error('Supabase insert error:', err);
+                setSyncBadge('error', 'Save Failed');
+                showToast(err.message || 'Could not save order', '❌');
+            } finally {
+                btn.disabled = false;
+                btn.textContent = '☁️ Save to Cloud';
+            }
+        }
+
+        async function togglePaymentStatus(orderId) {
+            const ord = orders.find(o => String(o.id) === String(orderId));
+            if (!ord) return;
+            const nextStatus = ord.payment_status === 'Paid - UPI' ? 'Pending / Counter' : 'Paid - UPI';
+            setSyncBadge('syncing', 'Updating...');
+
+            try {
+                const { error } = await supabaseClient
+                    .from(TABLE_NAME)
+                    .update({ payment_status: nextStatus })
+                    .eq('id', ord.id);
+
+                if (error) throw error;
+                ord.payment_status = nextStatus;
+                renderDashboard();
+                setSyncBadge('synced', 'Synced');
+                showToast(`Updated: ${nextStatus}`, nextStatus === 'Paid - UPI' ? '💰' : '⏳');
+            } catch (err) {
+                setSyncBadge('error', 'Update Failed');
+                showToast(err.message || 'Failed to update status', '❌');
+            }
+        }
+
+        function requestDeleteOrder(orderId) {
+            openConfirmModal(
+                'Delete this cloud order?',
+                'This will permanently delete the order from Supabase on all your devices.',
+                async () => {
+                    setSyncBadge('syncing', 'Deleting...');
+                    try {
+                        const { error } = await supabaseClient
+                            .from(TABLE_NAME)
+                            .delete()
+                            .eq('id', orderId);
+
+                        if (error) throw error;
+                        orders = orders.filter(o => String(o.id) !== String(orderId));
+                        populateMonthDropdown();
+                        renderDashboard();
+                        setSyncBadge('synced', 'Synced');
+                        showToast('Order deleted from cloud', '🗑️');
+                    } catch (err) {
+                        setSyncBadge('error', 'Delete Failed');
+                        showToast(err.message || 'Failed to delete order', '❌');
+                    }
+                }
+            );
+        }
+
+        /* ===================================================================== */
+        /* 6. FIXED OPEX (LOCAL STORAGE SIMULATION)                              */
+        /* ===================================================================== */
+        function loadOpex() {
+            const saved = localStorage.getItem(OPEX_STORAGE_KEY);
+            if (saved !== null && !isNaN(Number(saved))) {
+                fixedMonthlyOpex = Math.max(0, Number(saved));
+            }
+            const input = document.getElementById('inlineOpexInput');
+            if (input) input.value = String(fixedMonthlyOpex);
+        }
+
+        function handleInlineOpexChange() {
+            const val = Math.max(0, Number(document.getElementById('inlineOpexInput').value) || 0);
+            fixedMonthlyOpex = val;
+            localStorage.setItem(OPEX_STORAGE_KEY, String(val));
+            renderDashboard();
+        }
+
+        /* ===================================================================== */
+        /* 7. ANALYTICS, CHARTS & TABLE RENDERING                                */
+        /* ===================================================================== */
+        function getMonthLabel(ym) {
+            if (ym === 'all') return 'All Time';
+            const [y, m] = ym.split('-').map(Number);
+            return new Date(y, m - 1, 1).toLocaleString('en-IN', { month: 'long', year: 'numeric' });
+        }
+
+        function getOrderMonthKey(ord) {
+            if (!ord || !ord.order_date) return '';
+            const d = new Date(ord.order_date);
+            if (isNaN(d)) return String(ord.order_date).slice(0, 7);
+            return `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}`;
+        }
+
+        function populateMonthDropdown() {
+            const select = document.getElementById('monthFilterSelect');
+            const keys = new Set([getCurrentMonthKey()]);
+            orders.forEach(o => {
+                const mk = getOrderMonthKey(o);
+                if (mk) keys.add(mk);
+            });
+
+            const sorted = Array.from(keys).sort().reverse();
+            let html = sorted.map(k => `<option value="${k}">${getMonthLabel(k)}</option>`).join('');
+            html += `<option value="all">All Time</option>`;
+            select.innerHTML = html;
+
+            if (keys.has(selectedMonthKey) || selectedMonthKey === 'all') {
+                select.value = selectedMonthKey;
+            } else {
+                selectedMonthKey = getCurrentMonthKey();
+                select.value = selectedMonthKey;
+            }
+        }
+
+        function handleMonthChange() {
+            selectedMonthKey = document.getElementById('monthFilterSelect').value;
+            renderDashboard();
+        }
+
+        function getOrdersForSelectedMonth() {
+            if (selectedMonthKey === 'all') return [...orders];
+            return orders.filter(o => getOrderMonthKey(o) === selectedMonthKey);
+        }
+
+        function renderDashboard() {
+            const monthOrders = getOrdersForSelectedMonth();
+            let totalRevenue = 0;
+            let totalCogs = 0;
+            let totalItemsSold = 0;
+            let paidCount = 0;
+            let pendingCount = 0;
+
+            monthOrders.forEach(o => {
+                totalRevenue += Number(o.total) || 0;
+                totalCogs += Number(o.cogs) || 0;
+                if (o.payment_status === 'Paid - UPI') paidCount++; else pendingCount++;
+                const arr = Array.isArray(o.items) ? o.items : [];
+                arr.forEach(it => { totalItemsSold += Number(it.qty) || 0; });
+            });
+
+            const grossProfit = totalRevenue - totalCogs;
+            const grossMargin = totalRevenue > 0 ? (grossProfit / totalRevenue) * 100 : 0;
+            const netProfit = grossProfit - fixedMonthlyOpex;
+            const aov = monthOrders.length > 0 ? totalRevenue / monthOrders.length : 0;
+
+            document.getElementById('kpiOrders').textContent = String(monthOrders.length);
+            document.getElementById('kpiOrdersSub').textContent = `${paidCount} paid • ${pendingCount} pending`;
+            document.getElementById('kpiRevenue').textContent = `₹${formatRupee(totalRevenue)}`;
+            document.getElementById('kpiRevenueSub').textContent = `AOV: ₹${formatRupee(aov)} • ${totalItemsSold} items sold`;
+            document.getElementById('kpiGrossProfit').textContent = `₹${formatRupee(grossProfit)}`;
+            document.getElementById('kpiGrossMargin').textContent = `${grossMargin.toFixed(1)}% gross margin`;
+
+            const netEl = document.getElementById('kpiNetProfit');
+            netEl.textContent = `${netProfit < 0 ? '-' : ''}₹${formatRupee(Math.abs(netProfit))}`;
+            netEl.className = `font-display text-2xl sm:text-3xl font-extrabold mt-1.5 ${netProfit >= 0 ? 'text-emerald-400' : 'text-red-400'}`;
+
+            renderDailyChart(monthOrders);
+            renderTopItems(monthOrders);
+            renderOrdersTable();
+        }
+
+        function renderDailyChart(monthOrders) {
+            const container = document.getElementById('dailyChartContainer');
+            const labels = document.getElementById('dailyChartLabels');
+            const peakBadge = document.getElementById('chartPeakBadge');
+
+            let daysInMonth = 31;
+            if (selectedMonthKey !== 'all') {
+                const [y, m] = selectedMonthKey.split('-').map(Number);
+                daysInMonth = new Date(y, m, 0).getDate();
+            }
+
+            const dailyTotals = Array(daysInMonth).fill(0);
+            monthOrders.forEach(o => {
+                if (!o.order_date) return;
+                const d = new Date(o.order_date);
+                const day = !isNaN(d) ? d.getDate() : parseInt(String(o.order_date).slice(8, 10), 10);
+                if (day >= 1 && day <= daysInMonth) {
+                    dailyTotals[day - 1] += Number(o.total) || 0;
+                }
+            });
+
+            const maxVal = Math.max(...dailyTotals, 500);
+            const peakVal = Math.max(...dailyTotals, 0);
+            peakBadge.textContent = `Peak Day: ₹${formatRupee(peakVal)}`;
+
+            let barsHtml = '';
+            let labelHtml = '';
+            for (let i = 0; i < daysInMonth; i++) {
+                const val = dailyTotals[i];
+                const hPct = val > 0 ? Math.max(4, (val / maxVal) * 100) : 0;
+                const barColor = val > 0
+                    ? 'bg-gradient-to-t from-[#d97706] to-[#fbbf24]'
+                    : 'bg-zinc-800/40';
+                barsHtml += `
+                    <div class="flex-1 h-full flex items-end group relative" title="Day ${i + 1}: ₹${formatRupee(val)}">
+                        <div class="rev-bar w-full rounded-t-md ${barColor}" style="height:${hPct > 0 ? hPct.toFixed(1) : '2'}%"></div>
+                        ${val > 0 ? `<div class="hidden group-hover:block absolute -top-7 left-1/2 -translate-x-1/2 z-20 whitespace-nowrap px-2 py-0.5 rounded bg-[#0c0c0e] border border-[#f59e0b] text-[10px] font-bold text-[#fef3c7] shadow">₹${formatRupee(val)}</div>` : ''}
+                    </div>
+                `;
+                labelHtml += `<div class="flex-1 text-center text-[9px] font-semibold text-zinc-500">${i + 1}</div>`;
+            }
+
+            container.innerHTML = barsHtml;
+            labels.innerHTML = labelHtml;
+        }
+
+        function renderTopItems(monthOrders) {
+            const container = document.getElementById('topItemsContainer');
+            const stats = {};
+
+            monthOrders.forEach(o => {
+                const arr = Array.isArray(o.items) ? o.items : [];
+                arr.forEach(it => {
+                    const key = it.name || 'Item';
+                    if (!stats[key]) stats[key] = { name: key, qty: 0, revenue: 0 };
+                    const qty = Number(it.qty) || 0;
+                    const price = Number(it.price) || 0;
+                    stats[key].qty += qty;
+                    stats[key].revenue += price * qty;
+                });
+            });
+
+            const sorted = Object.values(stats).sort((a, b) => b.qty - a.qty || b.revenue - a.revenue);
+            if (sorted.length === 0) {
+                container.innerHTML = `<p class="text-xs text-zinc-500 text-center py-10">Log orders to see top sellers here.</p>`;
+                return;
+            }
+
+            const maxQty = sorted[0].qty || 1;
+            container.innerHTML = sorted.slice(0, 12).map((it, idx) => {
+                const pct = Math.max(8, Math.round((it.qty / maxQty) * 100));
+                return `
+                    <div class="bg-[#1b1b20] border border-zinc-800 rounded-xl p-2.5 space-y-1.5">
+                        <div class="flex items-start justify-between gap-2">
+                            <p class="text-xs font-bold text-zinc-100 leading-snug">
+                                <span class="text-[#f59e0b] mr-1">#${idx + 1}</span>${it.name}
+                            </p>
+                            <span class="px-2 py-0.5 rounded-full bg-amber-500/15 text-amber-300 text-[10px] font-extrabold shrink-0">
+                                ${it.qty} sold
+                            </span>
+                        </div>
+                        <div class="w-full h-1.5 rounded-full bg-[#0c0c0e] overflow-hidden">
+                            <div class="h-full rounded-full bg-gradient-to-r from-[#d97706] to-[#fbbf24]" style="width:${pct}%"></div>
+                        </div>
+                        <div class="text-[10px] text-zinc-400 font-semibold text-right">
+                            Revenue: <strong class="text-zinc-200">₹${formatRupee(it.revenue)}</strong>
+                        </div>
+                    </div>
+                `;
+            }).join('');
+        }
+
+        function renderOrdersTable() {
+            const tbody = document.getElementById('ordersTableBody');
+            const emptyState = document.getElementById('ordersEmptyState');
+            const search = (document.getElementById('orderSearchInput').value || '').trim().toLowerCase();
+            const payFilter = document.getElementById('paymentFilterSelect').value;
+
+            let filtered = getOrdersForSelectedMonth();
+            if (payFilter !== 'all') {
+                filtered = filtered.filter(o => o.payment_status === payFilter);
+            }
+            if (search) {
+                filtered = filtered.filter(o =>
+                    (o.table_no || '').toLowerCase().includes(search) ||
+                    (o.items_text || '').toLowerCase().includes(search) ||
+                    (o.note || '').toLowerCase().includes(search)
+                );
+            }
+
+            if (filtered.length === 0) {
+                tbody.innerHTML = '';
+                emptyState.classList.remove('hidden');
+                return;
+            }
+            emptyState.classList.add('hidden');
+
+            tbody.innerHTML = filtered.map(o => {
+                const d = o.order_date ? new Date(o.order_date) : null;
+                const dateStr = d && !isNaN(d)
+                    ? d.toLocaleString('en-IN', { day: '2-digit', month: 'short', hour: '2-digit', minute: '2-digit' })
+                    : (o.order_date || '-');
+
+                const itemsText = o.items_text || (Array.isArray(o.items) ? o.items.map(i => `${i.name} x${i.qty}`).join(', ') : '-');
+                const profit = (Number(o.total) || 0) - (Number(o.cogs) || 0);
+                const isPaid = o.payment_status === 'Paid - UPI';
+                const payCls = isPaid
+                    ? 'bg-emerald-500/15 text-emerald-300 border-emerald-500/40'
+                    : 'bg-amber-500/15 text-amber-300 border-amber-500/40';
+
+                return `
+                    <tr class="hover:bg-[#1b1b20]/70 transition">
+                        <td class="px-4 py-3 whitespace-nowrap text-zinc-300 font-medium">${dateStr}</td>
+                        <td class="px-3 py-3 whitespace-nowrap">
+                            <span class="px-2 py-0.5 rounded-md bg-zinc-800 text-zinc-200 text-[11px] font-bold">${o.table_no || 'Table 1'}</span>
+                        </td>
+                        <td class="px-3 py-3 text-zinc-200 max-w-[260px]">
+                            <p class="truncate font-medium" title="${itemsText}">${itemsText}</p>
+                            ${Number(o.discount) > 0 ? `<span class="text-[10px] text-amber-400 font-semibold">Discount: -₹${formatRupee(o.discount)}</span>` : ''}
+                        </td>
+                        <td class="px-3 py-3 text-right whitespace-nowrap font-extrabold text-white">₹${formatRupee(o.total)}</td>
+                        <td class="px-3 py-3 text-right whitespace-nowrap font-bold text-emerald-400">₹${formatRupee(profit)}</td>
+                        <td class="px-3 py-3 text-center whitespace-nowrap">
+                            <button type="button" onclick="togglePaymentStatus('${o.id}')" title="Click to toggle payment status" class="px-2.5 py-1 rounded-full border text-[10px] font-extrabold transition ${payCls}">
+                                ${o.payment_status || 'Pending / Counter'}
+                            </button>
+                        </td>
+                        <td class="px-3 py-3 text-zinc-400 max-w-[160px] truncate" title="${o.note || ''}">${o.note || '—'}</td>
+                        <td class="px-3 py-3 text-center whitespace-nowrap">
+                            <button type="button" onclick="requestDeleteOrder('${o.id}')" title="Delete order" class="w-7 h-7 rounded-lg bg-red-500/10 hover:bg-red-500/25 text-red-400 font-bold text-xs transition">
+                                ✕
+                            </button>
+                        </td>
+                    </tr>
+                `;
+            }).join('');
+        }
+
+        /* ===================================================================== */
+        /* 8. ADD ORDER MODAL & SMART WHATSAPP PARSER                            */
+        /* ===================================================================== */
+        function populateManualItemSelect() {
+            const select = document.getElementById('manualItemSelect');
+            const byCat = {};
+            MENU_CATALOG.forEach(item => {
+                if (!byCat[item.category]) byCat[item.category] = [];
+                byCat[item.category].push(item);
+            });
+
+            select.innerHTML = Object.keys(byCat).map(cat => `
+                <optgroup label="${cat}">
+                    ${byCat[cat].map(it => `<option value="${it.id}">${it.name} — ₹${it.price} (COGS ₹${it.cogs})</option>`).join('')}
+                </optgroup>
+            `).join('');
+        }
+
+        function openAddOrderModal() {
+            draftItems = [];
+            document.getElementById('waPasteBox').value = '';
+            document.getElementById('waParseHint').textContent = 'Auto-detects table, items, qty, discount, UPI status & note';
+            document.getElementById('orderDateInput').value = getTodayDateStr();
+            document.getElementById('orderTableInput').value = 'Table 1';
+            document.getElementById('orderDiscountInput').value = '0';
+            document.getElementById('orderPayStatusInput').value = 'Paid - UPI';
+            document.getElementById('orderNoteInput').value = '';
+            renderDraftItems();
+
+            const modal = document.getElementById('addOrderModal');
+            modal.classList.remove('hidden');
+            modal.classList.add('flex');
+        }
+
+        function closeAddOrderModal() {
+            const modal = document.getElementById('addOrderModal');
+            modal.classList.add('hidden');
+            modal.classList.remove('flex');
+        }
+
+        function addSelectedItemToDraft() {
+            const id = document.getElementById('manualItemSelect').value;
+            const info = MENU_BY_ID[id];
+            if (!info) return;
+
+            const existing = draftItems.find(d => d.id === info.id);
+            if (existing) existing.qty += 1;
+            else draftItems.push({ id: info.id, name: info.name, price: info.price, cogs: info.cogs, qty: 1 });
+            renderDraftItems();
+        }
+
+        function adjustDraftItemQty(idx, delta) {
+            if (!draftItems[idx]) return;
+            draftItems[idx].qty += delta;
+            if (draftItems[idx].qty <= 0) draftItems.splice(idx, 1);
+            renderDraftItems();
+        }
+
+        function renderDraftItems() {
+            const list = document.getElementById('draftItemsList');
+            if (draftItems.length === 0) {
+                list.innerHTML = `<p class="text-xs text-zinc-500 text-center py-2">No items added yet.</p>`;
+            } else {
+                list.innerHTML = draftItems.map((it, idx) => `
+                    <div class="bg-[#0c0c0e] border border-zinc-800 rounded-lg px-3 py-2 flex items-center justify-between gap-2">
+                        <div class="min-w-0 flex-1">
+                            <p class="text-xs font-bold text-white truncate">${it.name}</p>
+                            <p class="text-[10px] text-amber-300">₹${it.price} × ${it.qty} = ₹${formatRupee(it.price * it.qty)} • COGS ₹${(it.cogs * it.qty).toFixed(0)}</p>
+                        </div>
+                        <div class="inline-flex items-center gap-1.5 bg-[#141417] border border-zinc-700 rounded-lg px-1 py-0.5 shrink-0">
+                            <button type="button" onclick="adjustDraftItemQty(${idx}, -1)" class="w-6 h-6 text-[#f59e0b] font-bold hover:bg-amber-500/20 rounded">−</button>
+                            <span class="min-w-[14px] text-center text-xs font-extrabold text-white">${it.qty}</span>
+                            <button type="button" onclick="adjustDraftItemQty(${idx}, 1)" class="w-6 h-6 text-[#f59e0b] font-bold hover:bg-amber-500/20 rounded">+</button>
+                        </div>
+                    </div>
+                `).join('');
+            }
+            recalcDraftTotals();
+        }
+
+        function recalcDraftTotals() {
+            const sub = draftItems.reduce((s, it) => s + (Number(it.price) * Number(it.qty)), 0);
+            const cogs = draftItems.reduce((s, it) => s + (Number(it.cogs) * Number(it.qty)), 0);
+            const discount = Math.max(0, Number(document.getElementById('orderDiscountInput').value) || 0);
+            const total = Math.max(0, sub - discount);
+            const profit = total - cogs;
+
+            document.getElementById('draftSubtotal').textContent = formatRupee(sub);
+            document.getElementById('draftCogs').textContent = formatRupee(cogs);
+            document.getElementById('draftTotal').textContent = formatRupee(total);
+            document.getElementById('draftProfit').textContent = formatRupee(profit);
+        }
+
+        function fillSampleWhatsApp() {
+            document.getElementById('waPasteBox').value = `*NIZA CAFE — NEW KITCHEN ORDER*
+*Table:* Table 2
+--------------------------------
+• Classic Niza Tiramisu (100g Solo Cup) x 2 = ₹298
+• Adrak Kulhad Chai x 2 = ₹40
+• Veg Kurkure Fried Momos (8 Pcs) x 1 = ₹80
+--------------------------------
+Items Subtotal: ₹418
+*Reward:* ₹15 Off Above ₹149 (-₹15)
+*Payable Total: ₹403*
+*UPI Payment:* Completed via UPI (6287128354@naviaxis)
+*Name / Note:* Aman • Less sugar`;
+            parseWhatsAppMessage();
+        }
+
+        function parseWhatsAppMessage() {
+            const raw = document.getElementById('waPasteBox').value || '';
+            if (!raw.trim()) {
+                showToast('Paste a WhatsApp message first', '⚠️');
+                return;
+            }
+
+            const lines = raw.split(/\r?\n/);
+            const parsedItems = [];
+
+            const tableMatch = raw.match(/\*?Table:\*?\s*(Table\s*\d|Takeaway)/i);
+            if (tableMatch) {
+                const val = tableMatch[1].replace(/\s+/g, ' ').trim();
+                const sel = document.getElementById('orderTableInput');
+                for (let i = 0; i < sel.options.length; i++) {
+                    if (sel.options[i].value.toLowerCase() === val.toLowerCase()) {
+                        sel.selectedIndex = i;
+                        break;
+                    }
+                }
+            }
+
+            lines.forEach(line => {
+                const m = line.match(/[•\-\*]\s*(.+?)\s*[x×]\s*(\d+)\s*=\s*₹?\s*(\d+(?:\.\d+)?)/i);
+                if (!m) return;
+                const nameRaw = m[1].trim();
+                const qty = parseInt(m[2], 10) || 1;
+                const lineTotal = parseFloat(m[3]) || 0;
+                const unitPrice = qty > 0 ? lineTotal / qty : 0;
+
+                const match = MENU_CATALOG.find(it =>
+                    it.name.toLowerCase() === nameRaw.toLowerCase() ||
+                    nameRaw.toLowerCase().includes(it.name.toLowerCase().split('(')[0].trim())
+                );
+
+                if (match) {
+                    const existing = parsedItems.find(d => d.id === match.id);
+                    if (existing) existing.qty += qty;
+                    else parsedItems.push({ id: match.id, name: match.name, price: match.price, cogs: match.cogs, qty });
+                } else {
+                    parsedItems.push({
+                        id: 'custom_' + Math.random().toString(36).slice(2, 7),
+                        name: nameRaw,
+                        price: Math.round(unitPrice),
+                        cogs: Math.round(unitPrice * 0.4),
+                        qty
+                    });
+                }
+            });
+
+            if (parsedItems.length > 0) draftItems = parsedItems;
+
+            const rewardMatch = raw.match(/-₹\s*(\d+)/);
+            document.getElementById('orderDiscountInput').value = rewardMatch ? rewardMatch[1] : '0';
+
+            if (/completed via upi/i.test(raw)) {
+                document.getElementById('orderPayStatusInput').value = 'Paid - UPI';
+            } else if (/pending|pay at counter/i.test(raw)) {
+                document.getElementById('orderPayStatusInput').value = 'Pending / Counter';
+            }
+
+            const noteMatch = raw.match(/\*?Name\s*\/\s*Note:\*?\s*(.+)/i);
+            if (noteMatch) document.getElementById('orderNoteInput').value = noteMatch[1].trim();
+
+            renderDraftItems();
+            document.getElementById('waParseHint').textContent = `✅ Auto-filled ${parsedItems.length} item(s)! Tap Save to Cloud.`;
+            showToast(`Parsed ${parsedItems.length} item(s) from WhatsApp!`, '⚡');
+        }
+
+        /* ===================================================================== */
+        /* 9. EXPORT CSV (EXCEL)                                                 */
+        /* ===================================================================== */
+        function exportOrdersCsv() {
+            const list = getOrdersForSelectedMonth();
+            if (list.length === 0) {
+                showToast('No orders to export in this view', '⚠️');
+                return;
+            }
+
+            const headers = ['ID', 'Order Date', 'Table', 'Items Ordered', 'Subtotal (INR)', 'Discount (INR)', 'Total (INR)', 'COGS (INR)', 'Gross Profit (INR)', 'Payment Status', 'Note'];
+            const esc = v => `"${String(v ?? '').replace(/"/g, '""')}"`;
+
+            const rows = list.map(o => {
+                const profit = ((Number(o.total) || 0) - (Number(o.cogs) || 0)).toFixed(2);
+                return [
+                    o.id, o.order_date, o.table_no, o.items_text,
+                    o.subtotal, o.discount, o.total, o.cogs, profit,
+                    o.payment_status, o.note
+                ].map(esc).join(',');
+            });
+
+            const csv = '\uFEFF' + [headers.map(esc).join(','), ...rows].join('\r\n');
+            const blob = new Blob([csv], { type: 'text/csv;charset=utf-8;' });
+            const url = URL.createObjectURL(blob);
+            const a = document.createElement('a');
+            a.href = url;
+            a.download = `Niza_Cafe_Cloud_Orders_${selectedMonthKey}.csv`;
+            document.body.appendChild(a);
+            a.click();
+            document.body.removeChild(a);
+            URL.revokeObjectURL(url);
+            showToast('Excel CSV downloaded!', '📥');
+        }
+
+        /* ===================================================================== */
+        /* 10. BOOTSTRAP APP & RESTORE SESSION                                   */
+        /* ===================================================================== */
+        document.addEventListener('DOMContentLoaded', async () => {
+            loadOpex();
+            populateManualItemSelect();
+            selectedMonthKey = getCurrentMonthKey();
+
+            try {
+                const { data: { session } } = await supabaseClient.auth.getSession();
+                if (session && session.user) {
+                    showDashboardScreen(session.user);
+                } else {
+                    showLoginScreen();
+                }
+            } catch (err) {
+                console.error('Auth session check error:', err);
+                showLoginScreen();
+            }
+
+            supabaseClient.auth.onAuthStateChange((event, session) => {
+                if (event === 'SIGNED_OUT') {
+                    showLoginScreen();
+                } else if (session && session.user && !currentUser) {
+                    showDashboardScreen(session.user);
+                }
+            });
+        });
+    </script>
+</body>
+</html>
